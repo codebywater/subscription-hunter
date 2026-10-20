@@ -4,7 +4,7 @@
 
 Пробный период за 1 ₽, который тихо превратился в 399 ₽ в месяц. Онлайн-кинотеатр, который вы не открывали с весны. Сервис, который поднял цену на треть, а вы не заметили. Subscription Hunter читает выписку из вашего банка и за секунду показывает, сколько на самом деле уходит на подписки — в месяц и в год.
 
-### 👉 [Проверить выписку онлайн](https://gregreshetnyak52-crypto.github.io/subscription-hunter/) — без установки и регистрации
+### 👉 [Проверить выписку онлайн](https://greg2377.github.io/subscription-hunter/) — без установки и регистрации
 
 **Выписка не покидает ваш компьютер.** Онлайн-версия считает всё прямо в браузере, а странице запрещено отправлять что-либо в интернет — это закреплено её политикой безопасности (CSP), проверить можно в [исходном коде](docs/index.html). Версия для командной строки работает без интернета и без сторонних библиотек. Никаких серверов, аккаунтов и «дайте доступ к банку».
 
@@ -38,7 +38,7 @@ $ python3 subhunter.py выписка.csv
 
 ## Быстрый старт
 
-**Проще всего — [онлайн-версия](https://gregreshetnyak52-crypto.github.io/subscription-hunter/):** перетащите выписку на страницу. Там же можно отметить ненужные подписки и сразу увидеть, сколько сэкономите за год. Страницу можно и скачать: откройте `docs/index.html` из репозитория двойным кликом — она работает без интернета.
+**Проще всего — [онлайн-версия](https://greg2377.github.io/subscription-hunter/):** перетащите выписку на страницу. Там же можно отметить ненужные подписки и сразу увидеть, сколько сэкономите за год. Страницу можно и скачать: откройте `docs/index.html` из репозитория двойным кликом — она работает без интернета.
 
 **Командная строка.** Нужен только Python 3.9 или новее — на Mac и Linux он обычно уже есть.
 
@@ -46,7 +46,7 @@ $ python3 subhunter.py выписка.csv
 2. Запустите:
 
 ```bash
-git clone https://github.com/gregreshetnyak52-crypto/subscription-hunter
+git clone https://github.com/greg2377/subscription-hunter
 cd subscription-hunter
 python3 skills/subscription-hunter/scripts/subhunter.py ~/Downloads/выписка.csv
 ```
@@ -62,14 +62,14 @@ python3 skills/subscription-hunter/scripts/subhunter.py ~/Downloads/выписк
 **Claude Code** — в обычном терминале:
 
 ```bash
-claude plugin marketplace add gregreshetnyak52-crypto/subscription-hunter
+claude plugin marketplace add greg2377/subscription-hunter
 claude plugin install subscription-hunter@subscription-hunter
 ```
 
 **Codex или Cursor:**
 
 ```bash
-git clone https://github.com/gregreshetnyak52-crypto/subscription-hunter
+git clone https://github.com/greg2377/subscription-hunter
 cd subscription-hunter && sh install.sh codex    # или cursor
 ```
 
