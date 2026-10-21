@@ -2,6 +2,8 @@
 
 **Охотник за подписками: находит забытые автосписания в банковской выписке и подсказывает, как их отменить.**
 
+> **English summary.** Finds forgotten subscriptions and recurring charges in a Russian bank statement (CSV from Sber, T-Bank, Alfa, VTB and others): how much they cost per month and per year, which ones went up in price, where a 1 ₽ trial turned into a paid plan, and how to cancel. Works fully in the browser ([online version](https://codebywater.github.io/subscription-hunter/), the statement never leaves your machine), as a dependency-free Python CLI, and as a Claude Code skill. Docs below are in Russian.
+
 Пробный период за 1 ₽, который тихо превратился в 399 ₽ в месяц. Онлайн-кинотеатр, который вы не открывали с весны. Сервис, который поднял цену на треть, а вы не заметили. Subscription Hunter читает выписку из вашего банка и за секунду показывает, сколько на самом деле уходит на подписки — в месяц и в год.
 
 ### 👉 [Проверить выписку онлайн](https://codebywater.github.io/subscription-hunter/) — без установки и регистрации
