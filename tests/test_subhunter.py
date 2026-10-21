@@ -211,7 +211,7 @@ class ReportTest(unittest.TestCase):
     def test_bad_file_is_a_clean_error(self):
         code, _, err = run_cli(write("a;b\n1;2\n"))
         self.assertEqual(code, 2)
-        self.assertIn("не нашёл строку заголовков", err)
+        self.assertIn("Не нашёл колонку с датой", err)
 
     def test_plural(self):
         forms = ("подписка", "подписки", "подписок")
@@ -221,3 +221,25 @@ class ReportTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BankFormatsTest(unittest.TestCase):
+    """Форматы, которые раньше читались неправильно, — теперь их разбирает vypiska."""
+
+    def test_tbank_amount_in_rubles_and_failed_skipped(self):
+        path = write('"Дата операции";"Статус";"Сумма операции";"Валюта операции";"Сумма платежа";"Валюта платежа";"Описание"\n'
+                     '"03.09.2026 10:00:00";"OK";"-9,99";"USD";"-950,00";"RUB";"NETFLIX.COM"\n'
+                     '"04.09.2026 10:00:00";"FAILED";"-399,00";"RUB";"-399,00";"RUB";"Okko"\n')
+        transactions, _ = sh.read_statement(path)
+        self.assertEqual([(t.amount, t.description) for t in transactions], [(950, "NETFLIX.COM")])
+
+    def test_alfa_two_digit_year(self):
+        path = write("Тип счёта;Номер счета;Валюта;Дата операции;Описание операции;Приход;Расход;\n"
+                     "Текущий;40817810000000000001;RUR;12.09.26;KINOPOISK;0;399;\n")
+        transactions, _ = sh.read_statement(path)
+        self.assertEqual([(t.day.isoformat(), t.amount) for t in transactions], [("2026-09-12", 399)])
+
+    def test_unreadable_rows_are_reported(self):
+        path = write("Дата операции;Сумма;Описание\n01.09.2026;-399;Okko\n02.09.2026;abc;Ivi\n")
+        _, warnings = sh.read_statement(path)
+        self.assertTrue(any("непонятной датой или суммой — 1" in w for w in warnings))

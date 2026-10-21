@@ -6,11 +6,11 @@
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require("./vypiska.js"));
   } else {
-    root.SubHunter = factory();
+    root.SubHunter = factory(root.Vypiska);
   }
-})(typeof self !== "undefined" ? self : this, function () {
+})(typeof self !== "undefined" ? self : this, function (Vypiska) {
   "use strict";
 
   const PERIODS = [
@@ -21,18 +21,6 @@
     ["год", 365.25, 12],
   ];
 
-  const HEADER_KEYWORDS = {
-    date: ["дата операции", "дата транзакции", "дата", "date"],
-    amount: ["сумма операции", "сумма в валюте счета", "сумма в валюте счёта", "сумма", "amount"],
-    debit: ["расход", "списание", "debit", "дебет"],
-    credit: ["приход", "зачисление", "поступление", "credit", "кредит"],
-    description: ["описание", "назначение платежа", "назначение", "наименование", "merchant",
-      "контрагент", "получатель", "description", "details", "место"],
-    category: ["категория", "category", "mcc"],
-    status: ["статус", "status"],
-  };
-  const COLUMN_ORDER = ["date", "amount", "debit", "credit", "description", "category", "status"];
-  const FAILED_STATUSES = ["отклон", "failed", "declined", "отмен", "cancel"];
 
   // \b в JavaScript не понимает кириллицу, поэтому граница слова задаётся явно.
   const W = "[\\p{L}\\p{N}_]";
@@ -79,141 +67,38 @@
     return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
   }
 
+  // Колонки, кодировку, суммы в рублях счёта и отклонённые операции разбирает
+  // библиотека vypiska (https://github.com/codebywater/vypiska), копия лежит рядом.
+  const parseAmount = (value) => Vypiska.parseAmount(value);
+
   function parseDate(value) {
-    const text = String(value || "").trim().split(/\s+/)[0] || "";
-    let m;
-    if ((m = text.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/))) return makeDay(+m[3], +m[2], +m[1]);
-    if ((m = text.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2})$/))) {
-      const yy = +m[3];
-      return makeDay(yy < 69 ? 2000 + yy : 1900 + yy, +m[2], +m[1]);
-    }
-    if ((m = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) return makeDay(+m[1], +m[2], +m[3]);
-    if ((m = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/))) return makeDay(+m[3], +m[2], +m[1]);
-    if ((m = text.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/))) return makeDay(+m[3], +m[2], +m[1]);
-    return null;
+    const d = Vypiska.parseDate(value);
+    return d ? makeDay(d.y, d.m, d.d) : null;
   }
 
-  // ---------- чтение выписки ----------
+  const decode = (buffer) => Vypiska.decode(buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer));
 
-  function decode(buffer) {
-    const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-    try {
-      return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^﻿/, "");
-    } catch (e) {
-      return new TextDecoder("windows-1251").decode(bytes);
-    }
-  }
-
-  function sniffDelimiter(text) {
-    const sample = text.split(/\r\n|\r|\n/).slice(0, 30).join("\n");
-    let best = ";", count = -1;
-    for (const d of [";", "\t", ","]) {
-      const c = sample.split(d).length - 1;
-      if (c > count) { best = d; count = c; }
-    }
-    return best;
-  }
-
-  function parseCsv(text, delimiter) {
-    const rows = [];
-    let row = [], field = "", quoted = false, i = 0;
-    while (i < text.length) {
-      const ch = text[i];
-      if (quoted) {
-        if (ch === '"') {
-          if (text[i + 1] === '"') { field += '"'; i += 2; continue; }
-          quoted = false; i++; continue;
-        }
-        field += ch; i++; continue;
-      }
-      if (ch === '"' && field === "") { quoted = true; i++; continue; }
-      if (ch === delimiter) { row.push(field); field = ""; i++; continue; }
-      if (ch === "\r" || ch === "\n") {
-        row.push(field); rows.push(row); row = []; field = "";
-        if (ch === "\r" && text[i + 1] === "\n") i++;
-        i++; continue;
-      }
-      field += ch; i++;
-    }
-    if (field !== "" || row.length) { row.push(field); rows.push(row); }
-    return rows;
-  }
-
-  function findColumn(header, kind, taken) {
-    const names = header.map((h) => String(h).trim().toLowerCase());
-    for (const keyword of HEADER_KEYWORDS[kind]) {
-      for (let i = 0; i < names.length; i++) {
-        if (!taken.has(i) && (names[i] === keyword || names[i].startsWith(keyword))) return i;
-      }
-    }
-    for (const keyword of HEADER_KEYWORDS[kind]) {
-      for (let i = 0; i < names.length; i++) {
-        if (!taken.has(i) && names[i].includes(keyword)) return i;
-      }
-    }
-    return null;
-  }
-
-  function mapColumns(header) {
-    const columns = {}, taken = new Set();
-    for (const kind of COLUMN_ORDER) {
-      const index = findColumn(header, kind, taken);
-      if (index !== null) { columns[kind] = index; taken.add(index); }
-    }
-    return columns;
-  }
-
-  function parseAmount(value) {
-    if (value === null || value === undefined) return null;
-    let text = String(value).trim().replace(/ /g, "").replace(/ /g, "").replace(/−/g, "-");
-    text = text.replace(/[^\d,.\-+()]/g, "");
-    if (!text || !/\d/.test(text)) return null;
-    const negative = text.startsWith("-") || (text.startsWith("(") && text.endsWith(")"));
-    text = text.replace(/^[()+-]+|[()+-]+$/g, "");
-    if (text.includes(",") && text.includes(".")) {
-      text = text.lastIndexOf(".") > text.lastIndexOf(",")
-        ? text.replace(/,/g, "") : text.replace(/\./g, "").replace(/,/g, ".");
-    } else {
-      text = text.replace(/,/g, ".");
-    }
-    if (!/^\d*\.?\d+$|^\d+\.?\d*$/.test(text)) return null;
-    const number = parseFloat(text);
-    if (Number.isNaN(number)) return null;
-    return negative ? -number : number;
+  // Строки, которые не удалось разобрать, не пропадают молча.
+  function statementWarnings(name, stats) {
+    const warnings = [];
+    const unreadable = stats.badAmount + stats.badDate;
+    if (unreadable) warnings.push(`${name}: пропущено строк с непонятной датой или суммой — ${unreadable}`);
+    if (stats.foreign) warnings.push(`${name}: пропущено операций в другой валюте без суммы в рублях — ${stats.foreign}`);
+    return warnings;
   }
 
   function readStatement(text, name) {
-    const rows = parseCsv(text, sniffDelimiter(text));
-    let headerIndex = null, columns = null;
-    for (let i = 0; i < Math.min(rows.length, 40); i++) {
-      const candidate = mapColumns(rows[i]);
-      if ("date" in candidate && "description" in candidate && ("amount" in candidate || "debit" in candidate)) {
-        headerIndex = i; columns = candidate; break;
-      }
+    let result;
+    try { result = Vypiska.parse(text); } catch (e) { throw new Error(`${name}: ${e.message}`); }
+    if (result.columns.description === undefined && result.columns.counterparty === undefined) {
+      throw new Error(`${name}: не нашёл колонку с описанием операции`);
     }
-    if (headerIndex === null) {
-      throw new Error(`${name}: не нашёл строку заголовков с датой, суммой и описанием операции`);
-    }
-    const warnings = [], parsed = [];
-    for (const row of rows.slice(headerIndex + 1)) {
-      if (!row.length || row.every((c) => !c.trim())) continue;
-      const cell = (kind) => (kind in columns && columns[kind] < row.length ? row[columns[kind]] : "");
-      const status = cell("status").toLowerCase();
-      if (FAILED_STATUSES.some((s) => status.includes(s))) continue;
-      const day = parseDate(cell("date"));
-      if (day === null) continue;
-      let amount;
-      if ("debit" in columns) {
-        const debit = parseAmount(cell("debit"));
-        amount = debit ? -Math.abs(debit) : null;
-        if (amount === null && "amount" in columns) amount = parseAmount(cell("amount"));
-      } else {
-        amount = parseAmount(cell("amount"));
-      }
-      if (amount === null) continue;
-      parsed.push({ day, amount, description: cell("description").trim(), category: cell("category").trim() });
-    }
+    const parsed = result.ops.map((o) => {
+      const [y, m, d] = o.date.split("-").map(Number);
+      return { day: makeDay(y, m, d), amount: o.amount, description: (o.description || o.counterparty).trim(), category: o.category.trim() };
+    });
     if (!parsed.length) throw new Error(`${name}: в выписке не нашлось операций`);
+    const warnings = statementWarnings(name, result.stats);
     const hasNegative = parsed.some((p) => p.amount < 0);
     if (!hasNegative) warnings.push(`${name}: в выписке нет отрицательных сумм — считаю все операции списаниями`);
     const transactions = parsed

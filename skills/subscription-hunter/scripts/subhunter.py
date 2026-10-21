@@ -21,6 +21,9 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import vypiska  # noqa: E402  (копия https://github.com/codebywater/vypiska)
+
 SERVICES_PATH = Path(__file__).resolve().parent / "services.json"
 
 # Период подписки: название, длина в днях, допуск в днях.
@@ -32,18 +35,7 @@ PERIODS = [
     ("год", 365.25, 12),
 ]
 
-HEADER_KEYWORDS = {
-    "date": ["дата операции", "дата транзакции", "дата", "date"],
-    "amount": ["сумма операции", "сумма в валюте счета", "сумма в валюте счёта", "сумма", "amount"],
-    "debit": ["расход", "списание", "debit", "дебет"],
-    "credit": ["приход", "зачисление", "поступление", "credit", "кредит"],
-    "description": ["описание", "назначение платежа", "назначение", "наименование", "merchant",
-                    "контрагент", "получатель", "description", "details", "место"],
-    "category": ["категория", "category", "mcc"],
-    "status": ["статус", "status"],
-}
 
-FAILED_STATUSES = ("отклон", "failed", "declined", "отмен", "cancel")
 
 NOISE_WORDS = re.compile(
     r"\b(оплата|покупка|списание|платеж|платёж|регулярный|подписка|подписки|оплата услуг|"
@@ -91,118 +83,40 @@ class Subscription:
 
 # ---------- чтение выписки ----------
 
-def read_text(path):
-    raw = Path(path).read_bytes()
-    for encoding in ("utf-8-sig", "cp1251"):
-        try:
-            return raw.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("utf-8", errors="replace")
-
-
-def sniff_delimiter(text):
-    sample = "\n".join(text.splitlines()[:30])
-    counts = {d: sample.count(d) for d in (";", "\t", ",")}
-    return max(counts, key=counts.get)
-
-
-def find_column(header, kind, taken):
-    names = [h.strip().lower() for h in header]
-    for keyword in HEADER_KEYWORDS[kind]:
-        for i, name in enumerate(names):
-            if i in taken:
-                continue
-            if name == keyword or name.startswith(keyword):
-                return i
-    for keyword in HEADER_KEYWORDS[kind]:
-        for i, name in enumerate(names):
-            if i not in taken and keyword in name:
-                return i
-    return None
-
-
-def map_columns(header):
-    columns, taken = {}, set()
-    for kind in ("date", "amount", "debit", "credit", "description", "category", "status"):
-        index = find_column(header, kind, taken)
-        if index is not None:
-            columns[kind] = index
-            taken.add(index)
-    return columns
+def _day(iso):
+    y, m, d = (int(x) for x in iso.split("-"))
+    return date(y, m, d)
 
 
 def parse_amount(value):
-    if value is None:
-        return None
-    text = str(value).strip().replace(" ", "").replace(" ", "").replace("−", "-")
-    text = re.sub(r"[^\d,.\-+()]", "", text)
-    if not text or not re.search(r"\d", text):
-        return None
-    negative = text.startswith("-") or (text.startswith("(") and text.endswith(")"))
-    text = text.strip("()+-")
-    if "," in text and "." in text:
-        text = text.replace(",", "") if text.rfind(".") > text.rfind(",") else text.replace(".", "").replace(",", ".")
-    else:
-        text = text.replace(",", ".")
-    try:
-        number = float(text)
-    except ValueError:
-        return None
-    return -number if negative else number
+    return vypiska.parse_amount(value)
 
 
 def parse_date(value):
-    text = str(value).strip().split()[0] if str(value).strip() else ""
-    for fmt in ("%d.%m.%Y", "%d.%m.%y", "%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
-        try:
-            return datetime.strptime(text, fmt).date()
-        except ValueError:
-            continue
-    return None
+    parsed = vypiska.parse_date(value)
+    return date(parsed["y"], parsed["m"], parsed["d"]) if parsed else None
 
 
 def read_statement(path):
-    """Возвращает (список списаний, предупреждения)."""
-    text = read_text(path)
-    rows = list(csv.reader(io.StringIO(text), delimiter=sniff_delimiter(text)))
-    header_index, columns = None, None
-    for i, row in enumerate(rows[:40]):
-        candidate = map_columns(row)
-        if "date" in candidate and "description" in candidate and (
-                "amount" in candidate or "debit" in candidate):
-            header_index, columns = i, candidate
-            break
-    if header_index is None:
-        raise ValueError(f"{path}: не нашёл строку заголовков с датой, суммой и описанием операции")
+    """Возвращает (список списаний, предупреждения).
 
-    warnings, parsed = [], []
-    for row in rows[header_index + 1:]:
-        if not row or all(not cell.strip() for cell in row):
-            continue
-
-        def cell(kind):
-            index = columns.get(kind)
-            return row[index] if index is not None and index < len(row) else ""
-
-        if any(s in cell("status").lower() for s in FAILED_STATUSES):
-            continue
-        day = parse_date(cell("date"))
-        if day is None:
-            continue
-        if "debit" in columns:
-            debit = parse_amount(cell("debit"))
-            amount = -abs(debit) if debit else None
-            if amount is None and "amount" in columns:
-                amount = parse_amount(cell("amount"))
-        else:
-            amount = parse_amount(cell("amount"))
-        if amount is None:
-            continue
-        parsed.append((day, amount, cell("description").strip(), cell("category").strip()))
-
+    Колонки, кодировку, суммы в рублях счёта и отклонённые операции разбирает
+    библиотека vypiska (https://github.com/codebywater/vypiska), копия лежит рядом.
+    """
+    text = vypiska.decode(Path(path).read_bytes())
+    try:
+        result = vypiska.parse(text)
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from None
+    columns = result["columns"]
+    if "description" not in columns and "counterparty" not in columns:
+        raise ValueError(f"{path}: не нашёл колонку с описанием операции")
+    parsed = [(_day(o["date"]), o["amount"], (o["description"] or o["counterparty"]).strip(), o["category"].strip())
+              for o in result["ops"]]
     if not parsed:
         raise ValueError(f"{path}: в выписке не нашлось операций")
+
+    warnings = statement_warnings(path, result["stats"])
     has_negative = any(a < 0 for _, a, _, _ in parsed)
     if not has_negative:
         warnings.append(f"{path}: в выписке нет отрицательных сумм — считаю все операции списаниями")
@@ -210,6 +124,17 @@ def read_statement(path):
         Transaction(day, abs(a), d, c) for day, a, d, c in parsed if (a < 0 or not has_negative) and a != 0
     ]
     return transactions, warnings
+
+
+def statement_warnings(path, stats):
+    """Строки, которые не удалось разобрать, не пропадают молча."""
+    warnings = []
+    unreadable = stats["badAmount"] + stats["badDate"]
+    if unreadable:
+        warnings.append(f"{path}: пропущено строк с непонятной датой или суммой — {unreadable}")
+    if stats["foreign"]:
+        warnings.append(f"{path}: пропущено операций в другой валюте без суммы в рублях — {stats['foreign']}")
+    return warnings
 
 
 # ---------- поиск подписок ----------
