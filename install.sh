@@ -4,7 +4,7 @@
 #   sh install.sh claude          → Claude Code (~/.claude/skills)
 #   sh install.sh codex           → Codex (~/.agents/skills)
 #   sh install.sh cursor          → Cursor (~/.cursor/skills)
-#   sh install.sh <путь>          → в любую другую папку скиллов
+#   sh install.sh <путь>          → в любую другую папку скиллов (путь с «/», например ./skills)
 set -eu
 
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)/skills"
